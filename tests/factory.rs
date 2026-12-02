@@ -1,6 +1,7 @@
 use std::future::IntoFuture;
 
-use idb::Factory;
+use idb::{request::OpenDatabaseRequest, Factory};
+use wasm_bindgen::{closure::Closure, JsCast};
 use wasm_bindgen_test::wasm_bindgen_test;
 
 #[wasm_bindgen_test]
@@ -42,32 +43,43 @@ async fn test_factory_open_delete() {
     );
 }
 
+async fn assert_dropped_open_request_is_cleaned_up(name: &str, drop_future: bool) {
+    let factory = Factory::new().unwrap();
+    factory.delete(name).unwrap().await.unwrap();
+
+    let raw: web_sys::IdbOpenDbRequest = factory.open(name, None).unwrap().into();
+    let request: OpenDatabaseRequest = raw.clone().into();
+    let (closed_sender, closed_receiver) = tokio::sync::oneshot::channel();
+    let raw_for_cleanup = raw.clone();
+    let cleanup = Closure::once(move || {
+        let database: web_sys::IdbDatabase = raw_for_cleanup.result().unwrap().unchecked_into();
+        database.close();
+        closed_sender.send(()).unwrap();
+    });
+    // Dropping a Rust request does not cancel the browser's open operation. Use
+    // a separate listener so converting to a future cannot replace the cleanup.
+    raw.add_event_listener_with_callback("success", cleanup.as_ref().unchecked_ref())
+        .unwrap();
+
+    if drop_future {
+        drop(request.into_future());
+    } else {
+        drop(request);
+    }
+
+    closed_receiver.await.unwrap();
+    raw.remove_event_listener_with_callback("success", cleanup.as_ref().unchecked_ref())
+        .unwrap();
+    drop(cleanup);
+    factory.delete(name).unwrap().await.unwrap();
+}
+
 #[wasm_bindgen_test]
 async fn test_factory_open_request_drop() {
-    let factory = Factory::new().unwrap();
-
-    let open_request = factory.open("test", None);
-    assert!(
-        open_request.is_ok(),
-        "Factory::open() should be Ok(): {}",
-        open_request.unwrap_err()
-    );
-
-    let open_request = open_request.unwrap();
-    drop(open_request);
+    assert_dropped_open_request_is_cleaned_up("factory_open_request_drop", false).await;
 }
 
 #[wasm_bindgen_test]
 async fn test_factory_open_request_future_drop() {
-    let factory = Factory::new().unwrap();
-
-    let open_request = factory.open("test", None);
-    assert!(
-        open_request.is_ok(),
-        "Factory::open() should be Ok(): {}",
-        open_request.unwrap_err()
-    );
-
-    let fut = open_request.unwrap().into_future();
-    drop(fut);
+    assert_dropped_open_request_is_cleaned_up("factory_open_request_future_drop", true).await;
 }

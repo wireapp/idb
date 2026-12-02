@@ -41,8 +41,8 @@ impl IndexBuilder {
     pub(crate) fn apply(self, object_store: &ObjectStore) -> Result<(), Error> {
         if let Ok(existing_index) = object_store.index(&self.name) {
             let indexes_equal = existing_index.key_path()?.as_ref() == Some(&self.key_path)
-                && existing_index.unique() == self.unique.unwrap_or(false)
-                && existing_index.multi_entry() == self.multi_entry.unwrap_or(false);
+                && existing_index.unique() == self.unique.unwrap_or_default()
+                && existing_index.multi_entry() == self.multi_entry.unwrap_or_default();
             if indexes_equal {
                 // skip re-creating the same index
                 return Ok(());
@@ -103,8 +103,8 @@ mod tests {
         database.close();
 
         let expected_key_path = builder.key_path.clone();
-        let expected_unique = builder.unique.unwrap_or(false);
-        let expected_multi_entry = builder.multi_entry.unwrap_or(false);
+        let expected_unique = builder.unique.unwrap_or_default();
+        let expected_multi_entry = builder.multi_entry.unwrap_or_default();
         let reused = Rc::new(Cell::new(None));
         let observed = Rc::clone(&reused);
         let mut opening = factory.open(name, Some(2)).unwrap();
@@ -155,8 +155,8 @@ mod tests {
             }
             assert_index_reuse(
                 &format!("unchanged_index_{case}"),
-                unique.unwrap_or(false),
-                multi_entry.unwrap_or(false),
+                unique.unwrap_or_default(),
+                multi_entry.unwrap_or_default(),
                 builder,
                 true,
             )
